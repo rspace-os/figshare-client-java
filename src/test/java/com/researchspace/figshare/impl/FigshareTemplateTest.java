@@ -12,14 +12,15 @@ import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.test.web.client.response.DefaultResponseCreator;
-import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -210,14 +211,10 @@ public class FigshareTemplateTest {
         assertEquals("Data management plan", material.getTitle());
     }
 
-    private interface JsonBodyAssertions {
-        void check(JsonNode body);
-    }
-
-    private static RequestMatcher jsonBody(JsonBodyAssertions assertions) {
+    private static RequestMatcher jsonBody(Consumer<JsonNode> assertions) {
         return request -> {
             String body = ((MockClientHttpRequest) request).getBodyAsString();
-            assertions.check(new ObjectMapper().readTree(body));
+            assertions.accept(new ObjectMapper().readTree(body));
         };
     }
 
