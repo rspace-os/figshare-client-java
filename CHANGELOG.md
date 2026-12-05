@@ -1,5 +1,9 @@
 This document record significant changes to the project
 
+## 1.1.0 2026-12-05
+- `ArticlePost` can carry related materials (`RelatedMaterial`: identifier, identifier type, relation, title), sent to Figshare as `related_materials`; left out when empty (RSDEV-2004)
+- `ArticlePresenter` reads related materials back from an article (RSDEV-2004)
+
 ## 1.0.0 2026-07-28
 - Spring 6 / Hibernate 6 / Jakarta migration (RSDEV-444)
 - Upgrade to rspace-parent 3.0.0
