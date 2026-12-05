@@ -34,6 +34,9 @@ public class ArticlePresenter {
 	
 	private FigshareLicense license;
 
+	@JsonProperty("related_materials")
+	private List<RelatedMaterial> relatedMaterials;
+
 	@JsonProperty("url_public_html")
 	@JsonDeserialize(using = StringToUrlDeserialiser.class)
 	private URL publicURL;
