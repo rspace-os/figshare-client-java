@@ -1,12 +1,17 @@
 package com.researchspace.figshare.impl;
 
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.researchspace.figshare.model.ArticlePost;
 import com.researchspace.figshare.model.Location;
+import com.researchspace.figshare.model.RelatedMaterial;
 import org.junit.Before;
 import org.junit.Test;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.mock.http.client.MockClientHttpRequest;
+import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.HttpClientErrorException;
 
@@ -15,6 +20,7 @@ import java.io.IOException;
 import java.nio.file.Files;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.fail;
@@ -39,6 +45,8 @@ public class FigshareTemplateTest {
     private static final String ARTICLE_URL = BASE_URL + "/account/articles";
     private static final long ARTICLE_ID = 12345L;
     private static final long FILE_ID = 67890L;
+
+    private static final String PLAN_DOI = "10.12345/plan.678";
 
     private FigshareTemplate figshareTemplate;
     private MockRestServiceServer mockServer;
@@ -137,5 +145,60 @@ public class FigshareTemplateTest {
         assertNotNull(fileLocation);
         assertEquals(Long.valueOf(FILE_ID), fileLocation.getId());
         mockServer.verify();
+    }
+
+    @Test
+    public void testCreateArticle_sendsRelatedMaterials() {
+        mockServer.expect(requestTo(ARTICLE_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonBody(body -> {
+                    JsonNode relatedMaterials = body.get("related_materials");
+                    assertNotNull("related_materials missing", relatedMaterials);
+                    assertEquals(1, relatedMaterials.size());
+                    JsonNode material = relatedMaterials.get(0);
+                    assertEquals(PLAN_DOI, material.get("identifier").asText());
+                    assertEquals("DOI", material.get("identifier_type").asText());
+                    assertEquals("IsDocumentedBy", material.get("relation").asText());
+                    assertFalse("unset title should be left out", material.has("title"));
+                }))
+                .andRespond(createdArticleResponse());
+
+        RelatedMaterial plan = RelatedMaterial.builder()
+                .identifier(PLAN_DOI).identifierType("DOI").relation("IsDocumentedBy").build();
+        ArticlePost article = ArticlePost.builder().title("Test").relatedMaterial(plan).build();
+        figshareTemplate.createArticle(article);
+
+        mockServer.verify();
+    }
+
+    @Test
+    public void testCreateArticle_withoutRelatedMaterialsSendsNoRelatedMaterialsField() {
+        mockServer.expect(requestTo(ARTICLE_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonBody(body -> assertFalse(
+                        "related_materials should be left out", body.has("related_materials"))))
+                .andRespond(createdArticleResponse());
+
+        ArticlePost article = ArticlePost.builder().title("Test").build();
+        figshareTemplate.createArticle(article);
+
+        mockServer.verify();
+    }
+
+    private interface JsonBodyAssertions {
+        void check(JsonNode body);
+    }
+
+    private static RequestMatcher jsonBody(JsonBodyAssertions assertions) {
+        return request -> {
+            String body = ((MockClientHttpRequest) request).getBodyAsString();
+            assertions.check(new ObjectMapper().readTree(body));
+        };
+    }
+
+    private static org.springframework.test.web.client.response.DefaultResponseCreator createdArticleResponse() {
+        return withStatus(HttpStatus.CREATED)
+                .contentType(MediaType.APPLICATION_JSON)
+                .body("{\"location\": \"" + ARTICLE_URL + "/" + ARTICLE_ID + "\"}");
     }
 }
