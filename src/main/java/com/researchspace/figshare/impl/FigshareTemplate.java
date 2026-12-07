@@ -1,7 +1,10 @@
 package com.researchspace.figshare.impl;
 
+import static org.springframework.http.HttpStatus.NO_CONTENT;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
 import com.fasterxml.jackson.databind.node.ObjectNode;
 import com.researchspace.figshare.api.Figshare;
@@ -11,12 +14,16 @@ import com.researchspace.figshare.model.ArticlePost;
 import com.researchspace.figshare.model.ArticlePresenter;
 import com.researchspace.figshare.model.FigshareCategory;
 import com.researchspace.figshare.model.FigshareError;
+import com.researchspace.figshare.model.FigshareLicense;
 import com.researchspace.figshare.model.FigshareResponse;
 import com.researchspace.figshare.model.FilePresenter;
-import com.researchspace.figshare.model.FigshareLicense;
 import com.researchspace.figshare.model.Location;
 import com.researchspace.figshare.model.PrivateArticle;
 import com.researchspace.figshare.model.PrivateArticleLink;
+import java.io.File;
+import java.io.IOException;
+import java.util.Arrays;
+import java.util.List;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
@@ -27,19 +34,18 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.BufferingClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
+import org.springframework.web.client.HttpStatusCodeException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
-
-import java.io.File;
-import java.io.IOException;
-import java.util.Arrays;
-import java.util.List;
-
-import static org.springframework.http.HttpStatus.NO_CONTENT;
 
 public final class FigshareTemplate implements Figshare {
 
 	Logger log = LoggerFactory.getLogger(FigshareTemplate.class);
+
+	/** Figshare's item type for a dataset, the type it assigns when none is given. */
+	static final int DATASET_ITEM_TYPE_ID = 3;
+
+	private static final ObjectMapper MAPPER = new ObjectMapper();
 
 	private String accessToken;
 
@@ -102,8 +108,8 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public Location createArticle(ArticlePost article) {
-		String url = utils.createPath("/account/articles");
-		String json = marshalObject(article);
+		String url = utils.createPath("/account/items");
+		String json = marshalObject(createItemJson(article));
 		HttpEntity<String> entity = utils.createJsonHttpEntity(json, accessToken);
 		ResponseEntity<String> resp = getRestTemplate().postForEntity(url, entity, String.class);
 		log.debug(resp.toString());
@@ -114,7 +120,7 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public Location createFile(Long articleId, File file) {
-		String url = utils.createPath("/account/articles/{articleId}/files");
+		String url = utils.createPath("/account/items/{articleId}/files");
 		ObjectNode node = createFileJson(file);
 		HttpEntity<String> entity = utils.createJsonHttpEntity(marshalObject(node), accessToken);
 		ResponseEntity<String> resp = getRestTemplate().postForEntity(url, entity, String.class, articleId);
@@ -122,6 +128,36 @@ public final class FigshareTemplate implements Figshare {
 		// can't convert directly as content type of returned is text/html?
 		Location location = utils.readFromString(resp, Location.class);
 		return location;
+	}
+
+	private ObjectNode createItemJson(ArticlePost article) {
+		ObjectNode item = JsonNodeFactory.instance.objectNode();
+		item.put("item_type_id", DATASET_ITEM_TYPE_ID);
+		ObjectNode fields = item.putObject("fields");
+		if (article.getTitle() != null) {
+			fields.put("title", article.getTitle());
+		}
+		if (article.getDescription() != null) {
+			fields.put("description", article.getDescription());
+		}
+		if (!isEmpty(article.getAuthors())) {
+			fields.set("authors", MAPPER.valueToTree(article.getAuthors()));
+		}
+		if (!isEmpty(article.getCategories())) {
+			ArrayNode categories = fields.putArray("categories");
+			article.getCategories().forEach(id -> categories.addObject().put("id", id));
+		}
+		if (!isEmpty(article.getTags())) {
+			fields.set("keywords", MAPPER.valueToTree(article.getTags()));
+		}
+		if (article.getLicense() != null) {
+			fields.putObject("licence").put("id", article.getLicense());
+		}
+		return item;
+	}
+
+	private static boolean isEmpty(List<?> list) {
+		return list == null || list.isEmpty();
 	}
 
 	private ObjectNode createFileJson(File file) {
@@ -142,14 +178,14 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public boolean deleteArticle(Long id) {
-		String url = utils.createPath("/account/articles/{id}");
+		String url = utils.createPath("/account/items/{id}");
 		ResponseEntity<String> resp = getRestTemplate().exchange(url, HttpMethod.DELETE, createEmptyEntity(), String.class, id);
 		log.debug(resp.toString());
 		return NO_CONTENT.equals(resp.getStatusCode());
 	}
 	@Override
 	public boolean deleteFile(Long articleId, Long fileId) {
-		String url = utils.createPath("/account/articles/{id}/files/{file_id}");
+		String url = utils.createPath("/account/items/{id}/files/{file_id}");
 		ResponseEntity<String> resp = getRestTemplate().exchange(url, HttpMethod.DELETE, createEmptyEntity(), String.class, articleId, fileId);
 		log.debug(resp.toString());
 		return NO_CONTENT.equals(resp.getStatusCode());
@@ -194,7 +230,7 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public List<FilePresenter> getFiles(Long articleId) {
-		String url = utils.createPath("/account/articles/{id}/files");
+		String url = utils.createPath("/account/items/{id}/files");
 		ParameterizedTypeReference<List<FilePresenter>> pt = new ParameterizedTypeReference<>() {
 		};
 		ResponseEntity<List<FilePresenter>> resp = getRestTemplate().exchange(url, HttpMethod.GET, createEmptyEntity(), pt,
@@ -204,7 +240,7 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public ArticlePresenter getArticle(Long articleId) {
-		String url = utils.createPath("/account/articles/{id}");
+		String url = utils.createPath("/account/items/{id}");
 		ResponseEntity<ArticlePresenter> resp = getRestTemplate().exchange(url, HttpMethod.GET, createEmptyEntity(),
 				ArticlePresenter.class, articleId);
 		log.debug(resp.getBody().toString());
@@ -238,10 +274,10 @@ public final class FigshareTemplate implements Figshare {
 	
 	@Override
 	public List<FigshareLicense> getLicenses(boolean useAccountLicenses) {
-		String url = utils.createPath("/licenses");
+		String url = utils.createPath("/licences");
 		// Flag here is used to retrieve private licenses for this account if set, see here: https://docs.figshare.com/#private_licenses_list
 		if(useAccountLicenses) {
-			url = utils.createPath("/account/licenses");
+			url = utils.createPath("/account/licences");
 		}
 		ParameterizedTypeReference<List<FigshareLicense>> pt = new ParameterizedTypeReference<>() {
     };
@@ -256,21 +292,21 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public FigshareResponse<Location> publishArticle(Long id) {
-		String url = utils.createPath("/account/articles/{id}/publish");
-		ResponseEntity<String> resp = getRestTemplate().postForEntity(url, createEmptyEntity(), String.class, id);
-		if(resp.getStatusCode().is2xxSuccessful()) {
-			Location location = utils.readFromString(resp, Location.class);
-			return new FigshareResponse<>(location, null);
-		} else {			
-			FigshareError error = utils.readFromString(resp, FigshareError.class);
-			error.setStatus(resp.getStatusCode());
+		String url = utils.createPath("/account/items/{id}/publish");
+		try {
+			ResponseEntity<String> resp = getRestTemplate().postForEntity(url, createEmptyEntity(), String.class, id);
+			return new FigshareResponse<>(utils.readFromString(resp, Location.class), null);
+		} catch (HttpStatusCodeException e) {
+			FigshareError error = new FigshareError();
+			error.setMessage(e.getMessage());
+			error.setStatus(e.getStatusCode());
 			return new FigshareResponse<>(null, error);
 		}
 	}
 
 	@Override
 	public PrivateArticleLink createPrivateArticleLink(Long articleId) {
-		String url = utils.createPath("/account/articles/{id}/private_links");
+		String url = utils.createPath("/account/items/{id}/private_links");
 		ResponseEntity<String> resp = getRestTemplate().postForEntity(url, createEmptyEntity(), String.class, articleId);
 		PrivateArticleLink location = utils.readFromString(resp, PrivateArticleLink.class);
 		log.debug(resp.getBody().toString());
@@ -279,7 +315,7 @@ public final class FigshareTemplate implements Figshare {
 
 	@Override
 	public List<PrivateArticle> getPrivateArticleLinks(Long articleId) {
-		String url = utils.createPath("/account/articles/{id}/private_links");
+		String url = utils.createPath("/account/items/{id}/private_links");
 		ParameterizedTypeReference<List<PrivateArticle>> pt = new ParameterizedTypeReference<>() {
     };
 		ResponseEntity<List<PrivateArticle>> resp = getRestTemplate().exchange(url, HttpMethod.GET, createEmptyEntity(), pt, articleId);
@@ -289,7 +325,7 @@ public final class FigshareTemplate implements Figshare {
 	
 	@Override
 	public void deletePrivateArticleLink(Long articleId, String uniqueLinkKey) {
-		String url = utils.createPath("/account/articles/{id}/private_links/{private_link_id}");
+		String url = utils.createPath("/account/items/{id}/private_links/{private_link_id}");
 		ResponseEntity<String> resp = getRestTemplate().exchange(url,
 				HttpMethod.DELETE, createEmptyEntity(), String.class, articleId, uniqueLinkKey);
 		log.debug(resp.getStatusCode().toString());

@@ -13,7 +13,8 @@ import lombok.Data;
 import lombok.NoArgsConstructor;
 import lombok.Singular;
 /**
- * Object to post to Figshare
+ * Object to post to Figshare. It is sent as a V3 item: {@code tags} travel as {@code keywords}
+ * and {@code license} as {@code licence.id}.
  * @author rspace
  *
  */
@@ -30,8 +31,6 @@ public class ArticlePost {
 	private @Singular List<Long> categories;
 
 	private @Builder.Default List<String> tags = new ArrayList<>();
-
-	private @Builder.Default List<String> references = new ArrayList<>();
 
 	private Integer license;
 

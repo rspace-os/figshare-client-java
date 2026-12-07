@@ -1,6 +1,8 @@
 # figshare-client-java
 Java bindings to Figshare API
 
+The client targets version 3 of the Figshare API (`https://api.figshare.com/v3`).
+
 This project uses Spring-REST to provide a Java client to the Figshare API.
 
 It is not complete, but supports basic Article operations and File upload.

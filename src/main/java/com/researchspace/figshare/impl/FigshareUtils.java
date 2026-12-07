@@ -1,8 +1,8 @@
 package com.researchspace.figshare.impl;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.io.IOException;
 import java.util.Arrays;
-
 import org.apache.commons.lang3.StringUtils;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -11,14 +11,12 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 
-import com.fasterxml.jackson.databind.ObjectMapper;
-
 public class FigshareUtils {
 
 	Logger log = LoggerFactory.getLogger(FigshareUtils.class);
 
 	final String baseURL = "https://api.figshare.com";
-	final String version = "/v2";
+	final String version = "/v3";
 
 	 String createPath(String endpoint) {
 		return baseURL + version + endpoint;
