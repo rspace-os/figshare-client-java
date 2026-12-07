@@ -8,6 +8,7 @@ This document record significant changes to the project
 - `ArticlePost.references` is removed; Figshare rejects it
 - `ArticlePresenter` reads item metadata from `fields`; related materials are sent and read as `fields.related_materials` and moved to `ArticlePresenter.Fields`
 - every 4xx or 5xx response now throws an `HttpStatusCodeException` whose message is Figshare's own error message. Before, only a 403 threw: other errors were logged, `createArticle` and `createFile` returned a `Location` without a URL, and `deleteArticle` and `deleteFile` returned false
+- `publishArticle` still returns a 4xx as a `FigshareError`, now with Figshare's `message` and `code`; a 401, a 403 or a 5xx is thrown. File upload calls (`FileOperations`) keep Spring's default error handling, and a failed part upload is still only logged
 - `PrivateArticleLink.getWeblink()` uses Figshare's `html_location` when present
 
 ## 1.1.0 2026-12-05

@@ -129,7 +129,7 @@ public interface Figshare  {
 	 * Will fail if Article is missing required fields
 	 * @param id
 	 * @return If publishing was successful, Location object will contain URL of published article. Otherwise,
-	 *  will contain a {@link FigshareError}.
+	 *  will contain a {@link FigshareError} for a 4xx response. A 401, a 403 or a 5xx response is thrown instead.
 	 */
 	FigshareResponse<Location> publishArticle(Long id);
 

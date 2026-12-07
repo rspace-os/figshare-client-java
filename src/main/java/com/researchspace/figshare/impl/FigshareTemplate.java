@@ -3,6 +3,7 @@ package com.researchspace.figshare.impl;
 import static org.springframework.http.HttpStatus.NO_CONTENT;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.JsonNodeFactory;
@@ -29,12 +30,14 @@ import org.slf4j.LoggerFactory;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpEntity;
 import org.springframework.http.HttpMethod;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.client.BufferingClientHttpRequestFactory;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
 import org.springframework.http.converter.ByteArrayHttpMessageConverter;
-import org.springframework.web.client.HttpStatusCodeException;
+import org.springframework.util.CollectionUtils;
+import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClientException;
 import org.springframework.web.client.RestTemplate;
 
@@ -140,27 +143,23 @@ public final class FigshareTemplate implements Figshare {
 		if (article.getDescription() != null) {
 			fields.put("description", article.getDescription());
 		}
-		if (!isEmpty(article.getAuthors())) {
+		if (!CollectionUtils.isEmpty(article.getAuthors())) {
 			fields.set("authors", MAPPER.valueToTree(article.getAuthors()));
 		}
-		if (!isEmpty(article.getCategories())) {
+		if (!CollectionUtils.isEmpty(article.getCategories())) {
 			ArrayNode categories = fields.putArray("categories");
 			article.getCategories().forEach(id -> categories.addObject().put("id", id));
 		}
-		if (!isEmpty(article.getTags())) {
+		if (!CollectionUtils.isEmpty(article.getTags())) {
 			fields.set("keywords", MAPPER.valueToTree(article.getTags()));
 		}
 		if (article.getLicense() != null) {
 			fields.putObject("licence").put("id", article.getLicense());
 		}
-		if (!isEmpty(article.getRelatedMaterials())) {
+		if (!CollectionUtils.isEmpty(article.getRelatedMaterials())) {
 			fields.set("related_materials", MAPPER.valueToTree(article.getRelatedMaterials()));
 		}
 		return item;
-	}
-
-	private static boolean isEmpty(List<?> list) {
-		return list == null || list.isEmpty();
 	}
 
 	private ObjectNode createFileJson(File file) {
@@ -195,10 +194,9 @@ public final class FigshareTemplate implements Figshare {
 	}
 
 	private String marshalObject(Object object) {
-		ObjectMapper mapper = new ObjectMapper();
 		String json = "";
 		try {
-			json = mapper.writeValueAsString(object);
+			json = MAPPER.writeValueAsString(object);
 		} catch (JsonProcessingException e) {
 			log.warn("JsonProcessingException on marshalling", e);
 		}
@@ -299,11 +297,26 @@ public final class FigshareTemplate implements Figshare {
 		try {
 			ResponseEntity<String> resp = getRestTemplate().postForEntity(url, createEmptyEntity(), String.class, id);
 			return new FigshareResponse<>(utils.readFromString(resp, Location.class), null);
-		} catch (HttpStatusCodeException e) {
+		} catch (HttpClientErrorException e) {
+			// a bad token is not a publishing problem with the item, so it is thrown like everywhere else
+			if (e.getStatusCode().isSameCodeAs(HttpStatus.UNAUTHORIZED)
+					|| e.getStatusCode().isSameCodeAs(HttpStatus.FORBIDDEN)) {
+				throw e;
+			}
 			FigshareError error = new FigshareError();
 			error.setMessage(e.getMessage());
+			error.setCode(figshareCode(e.getResponseBodyAsByteArray()));
 			error.setStatus(e.getStatusCode());
 			return new FigshareResponse<>(null, error);
+		}
+	}
+
+	private static String figshareCode(byte[] body) {
+		try {
+			JsonNode code = MAPPER.readTree(body).path("code");
+			return code.isMissingNode() || code.isNull() ? null : code.asText();
+		} catch (IOException e) {
+			return null;
 		}
 	}
 

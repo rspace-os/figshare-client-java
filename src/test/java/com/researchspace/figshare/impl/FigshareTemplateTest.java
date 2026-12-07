@@ -361,4 +361,80 @@ public class FigshareTemplateTest {
         assertEquals(Integer.valueOf(1), article.getFields().getLicence().getValue());
         mockServer.verify();
     }
+
+    @Test
+    public void testPublishArticle_errorKeepsFigshareCode() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\": \"Missing mandatory fields\", \"code\": \"BadRequest\"}"));
+
+        FigshareResponse<Location> response = figshareTemplate.publishArticle(ARTICLE_ID);
+
+        assertEquals("BadRequest", response.getError().getCode());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_forbiddenThrows() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.FORBIDDEN).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\": \"Invalid token\", \"code\": \"Forbidden\"}"));
+
+        HttpClientErrorException e = assertThrows(HttpClientErrorException.class,
+                () -> figshareTemplate.publishArticle(ARTICLE_ID));
+
+        assertEquals(HttpStatus.FORBIDDEN, e.getStatusCode());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_serverErrorThrows() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.SERVICE_UNAVAILABLE));
+
+        assertThrows(HttpServerErrorException.class, () -> figshareTemplate.publishArticle(ARTICLE_ID));
+        mockServer.verify();
+    }
+
+    @Test
+    public void testDeleteArticle_notFoundWithEmptyBodyThrowsWithStatus() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID))
+                .andExpect(method(HttpMethod.DELETE))
+                .andRespond(withStatus(HttpStatus.NOT_FOUND));
+
+        HttpClientErrorException e = assertThrows(HttpClientErrorException.class,
+                () -> figshareTemplate.deleteArticle(ARTICLE_ID));
+
+        assertEquals("404 Not Found", e.getMessage());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testItemEndpoints_useV3Paths() {
+        mockServer.expect(requestTo(BASE_URL + "/account/licences")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"value\": 2, \"name\": \"Mine\", \"url\": \"https://example.org/l\"}]",
+                        MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/files")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/files/" + FILE_ID))
+                .andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/private_links")).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"location\": \"https://figshare.com/s/abc\"}"));
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/private_links")).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[]", MediaType.APPLICATION_JSON));
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/private_links/abc"))
+                .andExpect(method(HttpMethod.DELETE)).andRespond(withStatus(HttpStatus.NO_CONTENT));
+
+        assertEquals(1, figshareTemplate.getLicenses(true).size());
+        assertTrue(figshareTemplate.getFiles(ARTICLE_ID).isEmpty());
+        assertTrue(figshareTemplate.deleteFile(ARTICLE_ID, FILE_ID));
+        assertNotNull(figshareTemplate.createPrivateArticleLink(ARTICLE_ID));
+        assertTrue(figshareTemplate.getPrivateArticleLinks(ARTICLE_ID).isEmpty());
+        figshareTemplate.deletePrivateArticleLink(ARTICLE_ID, "abc");
+        mockServer.verify();
+    }
 }
