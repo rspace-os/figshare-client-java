@@ -24,9 +24,6 @@ public class ArticlePresenter {
 	/** Item metadata; Figshare V3 returns it only under {@code fields}. */
 	private Fields fields;
 
-	@JsonProperty("related_materials")
-	private List<RelatedMaterial> relatedMaterials;
-
 	@JsonProperty("url_public_html")
 	@JsonDeserialize(using = StringToUrlDeserialiser.class)
 	private URL publicURL;
@@ -51,6 +48,8 @@ public class ArticlePresenter {
 		private List<FigshareCategory> categories;
 		private List<String> keywords;
 		private FigshareLicense licence;
+		@JsonProperty("related_materials")
+		private List<RelatedMaterial> relatedMaterials;
 	}
 
 }

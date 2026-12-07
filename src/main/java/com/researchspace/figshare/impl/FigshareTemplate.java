@@ -153,6 +153,9 @@ public final class FigshareTemplate implements Figshare {
 		if (article.getLicense() != null) {
 			fields.putObject("licence").put("id", article.getLicense());
 		}
+		if (!isEmpty(article.getRelatedMaterials())) {
+			fields.set("related_materials", MAPPER.valueToTree(article.getRelatedMaterials()));
+		}
 		return item;
 	}
 

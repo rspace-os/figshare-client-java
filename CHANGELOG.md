@@ -6,7 +6,7 @@ This document record significant changes to the project
 - an item is created with `item_type_id` 3 (dataset) and its metadata under `fields`; `ArticlePost.tags` are sent as `keywords`, `ArticlePost.license` as `licence.id`
 - `Author` is now a person with `firstName` and `lastName`; Figshare no longer accepts a single `name`
 - `ArticlePost.references` is removed; Figshare rejects it
-- `ArticlePresenter` reads item metadata from `fields`
+- `ArticlePresenter` reads item metadata from `fields`; related materials are sent and read as `fields.related_materials` and moved to `ArticlePresenter.Fields`
 - every 4xx or 5xx response now throws an `HttpStatusCodeException` whose message is Figshare's own error message. Before, only a 403 threw: other errors were logged, `createArticle` and `createFile` returned a `Location` without a URL, and `deleteArticle` and `deleteFile` returned false
 - `PrivateArticleLink.getWeblink()` uses Figshare's `html_location` when present
 

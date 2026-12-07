@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.researchspace.figshare.model.ArticlePost;
 import com.researchspace.figshare.model.ArticlePresenter;
+import com.researchspace.figshare.model.Author;
+import com.researchspace.figshare.model.FigshareLicense;
+import com.researchspace.figshare.model.FigshareResponse;
 import com.researchspace.figshare.model.Location;
 import com.researchspace.figshare.model.RelatedMaterial;
 import org.junit.Before;
@@ -16,22 +19,27 @@ import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.test.web.client.RequestMatcher;
 import org.springframework.test.web.client.response.DefaultResponseCreator;
 import org.springframework.web.client.HttpClientErrorException;
+import org.springframework.web.client.HttpServerErrorException;
+import org.springframework.web.client.RestTemplate;
 
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Files;
+import java.util.Arrays;
+import java.util.List;
 import java.util.function.Consumer;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
-import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
+import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.content;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.method;
 import static org.springframework.test.web.client.match.MockRestRequestMatchers.requestTo;
-import static org.springframework.test.web.client.response.MockRestResponseCreators.withBadRequest;
 import static org.springframework.test.web.client.response.MockRestResponseCreators.withStatus;
+import static org.springframework.test.web.client.response.MockRestResponseCreators.withSuccess;
 
 /**
  * Unit tests for FigshareTemplate using MockRestServiceServer.
@@ -44,8 +52,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
 public class FigshareTemplateTest {
 
     private static final String TEST_TOKEN = "test-token";
-    private static final String BASE_URL = "https://api.figshare.com/v2";
-    private static final String ARTICLE_URL = BASE_URL + "/account/articles";
+    private static final String BASE_URL = "https://api.figshare.com/v3";
+    private static final String ARTICLE_URL = BASE_URL + "/account/items";
     private static final long ARTICLE_ID = 12345L;
     private static final long FILE_ID = 67890L;
 
@@ -72,7 +80,7 @@ public class FigshareTemplateTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andRespond(withStatus(HttpStatus.CREATED)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"location\": \"https://api.figshare.com/v2/account/articles/" + ARTICLE_ID + "\"}"));
+                        .body("{\"location\": \"" + ARTICLE_URL + "/" + ARTICLE_ID + "\"}"));
 
         ArticlePost article = ArticlePost.builder().title("Test article").description("Description").build();
         Location location = figshareTemplate.createArticle(article);
@@ -82,24 +90,60 @@ public class FigshareTemplateTest {
         mockServer.verify();
     }
 
-    /**
-     * When the server returns a 400 error, LoggingResponseErrorHandler logs it and
-     * returns without throwing (for non-403 errors). The caller receives a null
-     * location. Before the fix, the handler's stream-close bug caused a
-     * ResourceAccessException with "stream is closed" instead.
-     */
-    @Test
-    public void testCreateArticle_400ResponseIsLoggedWithoutException() {
+    private void expectCreateFails(HttpStatus status, MediaType contentType, String body) {
         mockServer.expect(requestTo(ARTICLE_URL))
                 .andExpect(method(HttpMethod.POST))
-                .andRespond(withBadRequest()
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"message\": \"Invalid article data\", \"code\": 400}"));
+                .andRespond(withStatus(status).contentType(contentType).body(body));
+    }
 
-        ArticlePost article = ArticlePost.builder().title("Test").build();
-        // Should not throw ResourceAccessException("stream is closed")
-        Location location = figshareTemplate.createArticle(article);
-        assertNull(location);
+    @Test
+    public void testCreateArticle_clientErrorThrowsWithFigshareMessage() {
+        expectCreateFails(HttpStatus.UNPROCESSABLE_ENTITY, MediaType.APPLICATION_JSON,
+                "{\"message\": \"Invalid params: tags (Unknown field name(s))\", \"code\": \"InvalidParams\"}");
+
+        HttpClientErrorException e = assertThrows(HttpClientErrorException.class,
+                () -> figshareTemplate.createArticle(ArticlePost.builder().title("Test").build()));
+
+        assertEquals(HttpStatus.UNPROCESSABLE_ENTITY, e.getStatusCode());
+        assertEquals("Invalid params: tags (Unknown field name(s))", e.getMessage());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testCreateArticle_serverErrorThrowsWithFigshareMessage() {
+        expectCreateFails(HttpStatus.INTERNAL_SERVER_ERROR, MediaType.APPLICATION_JSON,
+                "{\"message\": \"Internal Server Error\", \"code\": 500}");
+
+        HttpServerErrorException e = assertThrows(HttpServerErrorException.class,
+                () -> figshareTemplate.createArticle(ArticlePost.builder().title("Test").build()));
+
+        assertEquals("Internal Server Error", e.getMessage());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testCreateArticle_errorWithoutJsonMessageFallsBackToStatus() {
+        expectCreateFails(HttpStatus.BAD_GATEWAY, MediaType.TEXT_HTML, "<html>Bad Gateway</html>");
+
+        HttpServerErrorException e = assertThrows(HttpServerErrorException.class,
+                () -> figshareTemplate.createArticle(ArticlePost.builder().title("Test").build()));
+
+        assertEquals("502 Bad Gateway", e.getMessage());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_errorIsReturnedAsFigshareError() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\": \"Missing mandatory fields\", \"code\": \"BadRequest\"}"));
+
+        FigshareResponse<Location> response = figshareTemplate.publishArticle(ARTICLE_ID);
+
+        assertTrue(response.hasError());
+        assertEquals("Missing mandatory fields", response.getError().getMessage());
+        assertEquals(HttpStatus.BAD_REQUEST, response.getError().getStatus());
         mockServer.verify();
     }
 
@@ -112,7 +156,8 @@ public class FigshareTemplateTest {
                 .andExpect(method(HttpMethod.POST))
                 .andRespond(withStatus(HttpStatus.FORBIDDEN)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"message\": \"Forbidden\", \"code\": 403}"));
+                        .body("{\"message\": \"You have reached the maximum number of allowable items\","
+                                + " \"code\": \"AccountLimitsReached\"}"));
 
         ArticlePost article = ArticlePost.builder().title("Test").build();
         try {
@@ -120,6 +165,7 @@ public class FigshareTemplateTest {
             fail("Expected HttpClientErrorException for 403 Forbidden");
         } catch (HttpClientErrorException e) {
             assertEquals(HttpStatus.FORBIDDEN, e.getStatusCode());
+            assertEquals("You have reached the maximum number of allowable items", e.getMessage());
         } finally {
             mockServer.verify();
         }
@@ -141,7 +187,7 @@ public class FigshareTemplateTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andRespond(withStatus(HttpStatus.CREATED)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"location\": \"" + BASE_URL + "/account/articles/" + ARTICLE_ID + "/files/" + FILE_ID + "\"}"));
+                        .body("{\"location\": \"" + ARTICLE_URL + "/" + ARTICLE_ID + "/files/" + FILE_ID + "\"}"));
 
         Location fileLocation = figshareTemplate.createFile(ARTICLE_ID, tempFile);
 
@@ -155,7 +201,7 @@ public class FigshareTemplateTest {
         mockServer.expect(requestTo(ARTICLE_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(jsonBody(body -> {
-                    JsonNode relatedMaterials = body.get("related_materials");
+                    JsonNode relatedMaterials = body.path("fields").get("related_materials");
                     assertNotNull("related_materials missing", relatedMaterials);
                     assertEquals(1, relatedMaterials.size());
                     JsonNode material = relatedMaterials.get(0);
@@ -179,7 +225,7 @@ public class FigshareTemplateTest {
         mockServer.expect(requestTo(ARTICLE_URL))
                 .andExpect(method(HttpMethod.POST))
                 .andExpect(jsonBody(body -> assertFalse(
-                        "related_materials should be left out", body.has("related_materials"))))
+                        "related_materials should be left out", body.path("fields").has("related_materials"))))
                 .andRespond(createdArticleResponse());
 
         ArticlePost article = ArticlePost.builder().title("Test").build();
@@ -194,17 +240,17 @@ public class FigshareTemplateTest {
                 .andExpect(method(HttpMethod.GET))
                 .andRespond(withStatus(HttpStatus.OK)
                         .contentType(MediaType.APPLICATION_JSON)
-                        .body("{\"title\": \"Test\", \"related_materials\": [{"
+                        .body("{\"fields\": {\"title\": \"Test\", \"related_materials\": [{"
                                 + "\"id\": 10432, \"identifier\": \"" + PLAN_DOI + "\", "
                                 + "\"identifier_type\": \"DOI\", \"relation\": \"IsDocumentedBy\", "
                                 + "\"title\": \"Data management plan\", \"is_linkout\": false, "
-                                + "\"link\": \"https://doi.org/" + PLAN_DOI + "\"}]}"));
+                                + "\"link\": \"https://doi.org/" + PLAN_DOI + "\"}]}}"));
 
         ArticlePresenter article = figshareTemplate.getArticle(ARTICLE_ID);
 
         mockServer.verify();
-        assertEquals(1, article.getRelatedMaterials().size());
-        RelatedMaterial material = article.getRelatedMaterials().get(0);
+        assertEquals(1, article.getFields().getRelatedMaterials().size());
+        RelatedMaterial material = article.getFields().getRelatedMaterials().get(0);
         assertEquals(PLAN_DOI, material.getIdentifier());
         assertEquals("DOI", material.getIdentifierType());
         assertEquals("IsDocumentedBy", material.getRelation());
@@ -222,5 +268,97 @@ public class FigshareTemplateTest {
         return withStatus(HttpStatus.CREATED)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body("{\"location\": \"" + ARTICLE_URL + "/" + ARTICLE_ID + "\"}");
+    }
+
+    @Test
+    public void testGetLicenses_usesLicencesPath() {
+        mockServer.expect(requestTo(BASE_URL + "/licences"))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("[{\"value\": 1, \"name\": \"CC BY 4.0\","
+                        + " \"url\": \"https://creativecommons.org/licenses/by/4.0/\"}]", MediaType.APPLICATION_JSON));
+
+        List<FigshareLicense> licenses = figshareTemplate.getLicenses(false);
+
+        assertEquals(1, licenses.size());
+        assertTrue(licenses.get(0).isDefaultLicense());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testFileOperations_useItemsPath() {
+        RestTemplate fileRestTemplate = new RestTemplate();
+        MockRestServiceServer fileServer = MockRestServiceServer.createServer(fileRestTemplate);
+        FileOperationsImpl fileOps = new FileOperationsImpl(fileRestTemplate, TEST_TOKEN);
+        String fileUrl = ARTICLE_URL + "/" + ARTICLE_ID + "/files/" + FILE_ID;
+        fileServer.expect(requestTo(fileUrl)).andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\": " + FILE_ID + ", \"upload_url\": \"https://fup.figshare.com/upload/t\","
+                        + " \"upload_token\": \"t\", \"status\": \"created\", \"name\": \"a.dat\", \"size\": 5}",
+                        MediaType.APPLICATION_JSON));
+        fileServer.expect(requestTo(fileUrl)).andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.ACCEPTED));
+
+        assertEquals(Long.valueOf(FILE_ID), fileOps.getFileUploadInfo(ARTICLE_ID, FILE_ID).getId());
+        assertTrue(fileOps.markFileUploadCompleted(ARTICLE_ID, FILE_ID));
+        fileServer.verify();
+    }
+
+    private void expectCreate(String expectedBody) throws IOException {
+        JsonNode expected = new ObjectMapper().readTree(expectedBody);
+        mockServer.expect(requestTo(ARTICLE_URL))
+                .andExpect(method(HttpMethod.POST))
+                .andExpect(jsonBody(body -> assertEquals(expected, body)))
+                .andRespond(createdArticleResponse());
+    }
+
+    @Test
+    public void testCreateArticle_sendsV3ItemBody() throws IOException {
+        expectCreate("{\"item_type_id\":3,\"fields\":{"
+                + "\"title\":\"T\",\"description\":\"D\","
+                + "\"authors\":[{\"type\":1,\"first_name\":\"Ada\",\"last_name\":\"Lovelace\"},"
+                + "{\"type\":1,\"last_name\":\"Plato\"}],"
+                + "\"categories\":[{\"id\":29200}],"
+                + "\"keywords\":[\"RSpace\"],"
+                + "\"licence\":{\"id\":1}}}");
+
+        figshareTemplate.createArticle(ArticlePost.builder().title("T").description("D")
+                .author(new Author("Ada", "Lovelace")).author(new Author(null, "Plato"))
+                .category(29200L).tags(Arrays.asList("RSpace")).license(1).build());
+
+        mockServer.verify();
+    }
+
+    @Test
+    public void testCreateArticle_omitsUnsetFields() throws IOException {
+        expectCreate("{\"item_type_id\":3,\"fields\":{\"title\":\"T\"}}");
+
+        figshareTemplate.createArticle(ArticlePost.builder().title("T").build());
+
+        mockServer.verify();
+    }
+
+    @Test
+    public void testGetArticle_readsMetadataFromFields() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID))
+                .andExpect(method(HttpMethod.GET))
+                .andRespond(withSuccess("{\"id\": 12345, \"item_type_id\": 3,"
+                        + "\"url_private_html\": \"https://figshare.com/account/articles/12345\","
+                        + "\"url_public_html\": \"https://figshare.com/articles/dataset/_/12345\","
+                        + "\"fields\": {\"title\": \"T\", \"description\": \"D\","
+                        + "\"authors\": [{\"type\": 1, \"first_name\": \"Ada\", \"last_name\": \"Lovelace\", \"id\": 7}],"
+                        + "\"categories\": [{\"id\": 29200, \"title\": \"Software testing, verification and validation\","
+                        + " \"parent_id\": 29176, \"path\": \"/x\", \"source_id\": \"460\", \"taxonomy_id\": 100}],"
+                        + "\"keywords\": [\"RSpace\"],"
+                        + "\"licence\": {\"id\": 1, \"value\": 1, \"name\": \"CC BY 4.0\","
+                        + " \"url\": \"https://creativecommons.org/licenses/by/4.0/\"}}}", MediaType.APPLICATION_JSON));
+
+        ArticlePresenter article = figshareTemplate.getArticle(ARTICLE_ID);
+
+        assertEquals("https://figshare.com/account/articles/12345", article.getPrivateURL().toString());
+        assertEquals("D", article.getFields().getDescription());
+        assertEquals("Lovelace", article.getFields().getAuthors().get(0).getLastName());
+        assertEquals(Long.valueOf(29200L), article.getFields().getCategories().get(0).getId());
+        assertEquals("RSpace", article.getFields().getKeywords().get(0));
+        assertEquals(Integer.valueOf(1), article.getFields().getLicence().getValue());
+        mockServer.verify();
     }
 }
