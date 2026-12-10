@@ -1,6 +1,6 @@
 This document record significant changes to the project
 
-## 2.0.0 <date>
+## 2.0.0 2026-12-10
 
 - move to version 3 of the Figshare API: `/v3` base path, `/account/items` instead of `/account/articles`, `/licences` instead of `/licenses`
 - an item is created with `item_type_id` 3 (dataset) and its metadata under `fields`; `ArticlePost.tags` are sent as `keywords`, `ArticlePost.license` as `licence.id`
