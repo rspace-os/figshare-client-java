@@ -5,6 +5,16 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertTrue;
 
+import com.researchspace.figshare.model.Account;
+import com.researchspace.figshare.model.ArticlePost;
+import com.researchspace.figshare.model.ArticlePresenter;
+import com.researchspace.figshare.model.Author;
+import com.researchspace.figshare.model.FigshareCategory;
+import com.researchspace.figshare.model.FigshareLicense;
+import com.researchspace.figshare.model.FigshareResponse;
+import com.researchspace.figshare.model.Location;
+import com.researchspace.figshare.model.PrivateArticle;
+import com.researchspace.figshare.model.PrivateArticleLink;
 import java.io.File;
 import java.lang.reflect.InvocationHandler;
 import java.lang.reflect.InvocationTargetException;
@@ -14,7 +24,6 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.stream.Collectors;
-
 import org.apache.commons.io.FileUtils;
 import org.junit.After;
 import org.junit.Before;
@@ -24,17 +33,6 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.context.junit4.AbstractJUnit4SpringContextTests;
-
-import com.researchspace.figshare.model.Account;
-import com.researchspace.figshare.model.ArticlePost;
-import com.researchspace.figshare.model.ArticlePresenter;
-import com.researchspace.figshare.model.Author;
-import com.researchspace.figshare.model.FigshareCategory;
-import com.researchspace.figshare.model.FigshareResponse;
-import com.researchspace.figshare.model.FigshareLicense;
-import com.researchspace.figshare.model.Location;
-import com.researchspace.figshare.model.PrivateArticle;
-import com.researchspace.figshare.model.PrivateArticleLink;
 
 /**
  * Makes test calls using personal token
@@ -125,50 +123,59 @@ public class FigshareAcceptanceTest extends AbstractJUnit4SpringContextTests {
     public void testCreateAndDeleteArticle() {
         ArticlePost article = createFullArticle();
         Location articleLoc = templateProxy.createArticle(article);
-        assertNotNull(articleLoc.getId());
-        ArticlePresenter article2 = templateProxy.getArticle(articleLoc.getId());
-        assertEquals(article.getDescription(), article2.getDescription());
-        assertTrue(article2.getLicense().getUrl().toString().toUpperCase().contains("GPL"));
-        assertEquals("Software testing, verification and validation", article2.getCategories().get(0).getTitle());
-        assertNotNull(article2.getPrivateURL());
-        assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
+        try {
+            assertNotNull(articleLoc.getId());
+            ArticlePresenter article2 = templateProxy.getArticle(articleLoc.getId());
+            assertEquals(article.getDescription(), article2.getFields().getDescription());
+            assertTrue(article2.getFields().getLicence().getUrl().toString().toUpperCase().contains("GPL"));
+            assertEquals("Software testing, verification and validation", article2.getFields().getCategories().get(0).getTitle());
+            assertNotNull(article2.getPrivateURL());
+        } finally {
+            assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
+        }
     }
 
     @Test
     public void testCreateAndDeleteFile() {
         ArticlePost article = createFullArticle();
         Location articleLoc = templateProxy.createArticle(article);
-        Location file = null;
         try {
-            file = templateProxy.uploadFile(articleLoc.getId(), smallFile);
-        } catch (Exception e) {
-            log.warn(e.getMessage());
+            Location file = null;
+            try {
+                file = templateProxy.uploadFile(articleLoc.getId(), smallFile);
+            } catch (Exception e) {
+                log.warn(e.getMessage());
+            }
+            assertEquals(1, templateProxy.getFiles(articleLoc.getId()).size());
+            if (file != null) {
+                assertTrue(templateProxy.deleteFile(articleLoc.getId(), file.getId()));
+                assertEquals(0, templateProxy.getFiles(articleLoc.getId()).size());
+            }
+        } finally {
+            assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
         }
-        assertEquals(1, templateProxy.getFiles(articleLoc.getId()).size());
-        if (file != null) {
-            assertTrue(templateProxy.deleteFile(articleLoc.getId(), file.getId()));
-            assertEquals(0, templateProxy.getFiles(articleLoc.getId()).size());
-        }
-        assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
     }
 
     @Test
     public void testDropFilesAndReplace() {
         ArticlePost article = createFullArticle();
         Location articleLoc = templateProxy.createArticle(article);
-        Location file1 = null, file2 = null;
         try {
-            file1 = templateProxy.uploadFile(articleLoc.getId(), smallFile);
-            file2 = templateProxy.uploadFile(articleLoc.getId(), dataFile);
-        } catch (Exception e) {
-            log.warn(e.getMessage());
+            Location file1 = null, file2 = null;
+            try {
+                file1 = templateProxy.uploadFile(articleLoc.getId(), smallFile);
+                file2 = templateProxy.uploadFile(articleLoc.getId(), dataFile);
+            } catch (Exception e) {
+                log.warn(e.getMessage());
+            }
+            assertEquals(2, templateProxy.getFiles(articleLoc.getId()).size());
+            Location newFile = templateProxy.dropFilesAndReplace(articleLoc.getId(), smallFile);
+            assertFalse(newFile.getId().equals(file1.getId()));
+            assertFalse(newFile.getId().equals(file2.getId()));
+            assertEquals(1, templateProxy.getFiles(articleLoc.getId()).size());
+        } finally {
+            assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
         }
-        assertEquals(2, templateProxy.getFiles(articleLoc.getId()).size());
-        Location newFile = templateProxy.dropFilesAndReplace(articleLoc.getId(), smallFile);
-        assertFalse(newFile.getId().equals(file1.getId()));
-        assertFalse(newFile.getId().equals(file2.getId()));
-        assertEquals(1, templateProxy.getFiles(articleLoc.getId()).size());
-        assertTrue(templateProxy.deleteArticle(articleLoc.getId()));
     }
 
     // note this test requires the testing Figshare account to be connected to an Orcid account.
@@ -216,7 +223,7 @@ public class FigshareAcceptanceTest extends AbstractJUnit4SpringContextTests {
 
     private ArticlePost createFullArticle() {
         ArticlePost article = ArticlePost.builder().title("Title").description("Description")
-                .author(new Author("Bob Jones", null))
+                .author(new Author("Bob", "Jones"))
                 .tags(Arrays.asList(new String[]{"rspace"}))
                 .categories(Arrays.asList(new Long[]{ FigshareCategory.SOFTWARE_TESTING.getId()}))
                 .license(4) //GPL

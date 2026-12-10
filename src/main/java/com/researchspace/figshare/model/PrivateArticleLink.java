@@ -2,10 +2,10 @@ package com.researchspace.figshare.model;
 
 import static org.apache.commons.io.FilenameUtils.getName;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.net.MalformedURLException;
 import java.net.URL;
-
-import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import lombok.AllArgsConstructor;
 import lombok.Data;
 import lombok.NoArgsConstructor;
@@ -24,8 +24,14 @@ public class PrivateArticleLink {
 	public  static final String  URL_PREFIX = "https://figshare.com/s/";
 	
 	private URL  location;
+
+	@JsonProperty("html_location")
+	private URL htmlLocation;
 	
 	public URL getWeblink (){
+		if (htmlLocation != null) {
+			return htmlLocation;
+		}
 		try {
 			URL url = new URL(URL_PREFIX + getName(location.toString()));
 			return url;

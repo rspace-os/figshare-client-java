@@ -57,7 +57,8 @@ public interface Figshare  {
 	/**
 	 * DELETEs an article according to its ID
 	 * @param id
-	 * @return
+	 * @return <code>true</code> if Figshare answered 204 No Content
+	 * @throws org.springframework.web.client.HttpStatusCodeException on a 4xx or 5xx response
 	 */
 	boolean deleteArticle (Long id);
 
@@ -79,7 +80,8 @@ public interface Figshare  {
 	 * Removes a file associated with an article. 
 	 * @param articleId
 	 * @param fileId
-	 * @return <code>true if it was deleted</code>
+	 * @return <code>true</code> if Figshare answered 204 No Content
+	 * @throws org.springframework.web.client.HttpStatusCodeException on a 4xx or 5xx response
 	 */
 	boolean deleteFile(Long articleId, Long fileId);
 	
@@ -129,7 +131,7 @@ public interface Figshare  {
 	 * Will fail if Article is missing required fields
 	 * @param id
 	 * @return If publishing was successful, Location object will contain URL of published article. Otherwise,
-	 *  will contain a {@link FigshareError}.
+	 *  will contain a {@link FigshareError} for a 4xx response. A 401, a 403 or a 5xx response is thrown instead.
 	 */
 	FigshareResponse<Location> publishArticle(Long id);
 

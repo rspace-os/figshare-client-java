@@ -6,7 +6,7 @@ import com.fasterxml.jackson.annotation.JsonProperty;
 
 import lombok.Data;
 /**
- * Object returned from GET /account/articles/{articleId}/files/{fileId}
+ * Object returned from GET /account/items/{articleId}/files/{fileId}
  * @author rspace
  *
  */

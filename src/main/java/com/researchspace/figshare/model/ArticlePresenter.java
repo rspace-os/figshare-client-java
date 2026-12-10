@@ -1,16 +1,15 @@
 package com.researchspace.figshare.model;
 
-import java.net.URL;
-import java.util.List;
-
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.fasterxml.jackson.databind.annotation.JsonDeserialize;
 import com.researchspace.figshare.converters.StringToUrlDeserialiser;
+import java.net.URL;
+import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.Singular;
+
 /**
  * Article returned from Figshare
  * @author rspace
@@ -21,21 +20,9 @@ import lombok.Singular;
 @NoArgsConstructor
 @Builder()
 public class ArticlePresenter {
-	
-	String title, description;
-	
-	private @Singular List<Author> authors;
-	
-	private List<FigshareCategory>categories;
-	
-	private List<String> tags;
-	
-	private List<String> references;
-	
-	private FigshareLicense license;
 
-	@JsonProperty("related_materials")
-	private List<RelatedMaterial> relatedMaterials;
+	/** Item metadata; Figshare V3 returns it only under {@code fields}. */
+	private Fields fields;
 
 	@JsonProperty("url_public_html")
 	@JsonDeserialize(using = StringToUrlDeserialiser.class)
@@ -53,6 +40,16 @@ public class ArticlePresenter {
 	@JsonDeserialize(using = StringToUrlDeserialiser.class)
 	private URL privateApiURL;
 
-
+	@Data
+	public static class Fields {
+		private String title;
+		private String description;
+		private List<Author> authors;
+		private List<FigshareCategory> categories;
+		private List<String> keywords;
+		private FigshareLicense licence;
+		@JsonProperty("related_materials")
+		private List<RelatedMaterial> relatedMaterials;
+	}
 
 }

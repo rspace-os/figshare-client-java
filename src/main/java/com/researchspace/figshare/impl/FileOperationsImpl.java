@@ -39,7 +39,7 @@ public class FileOperationsImpl implements FileOperations {
 
 	@Override
 	public boolean markFileUploadCompleted(Long articleId, Long fileId) {
-		String url = utils.createPath("/account/articles/{articleId}/files/{fileId}");
+		String url = utils.createPath("/account/items/{articleId}/files/{fileId}");
 		HttpEntity<String> entity = utils.createHttpEntity("", accessToken);
 		ResponseEntity<String> resp =  template.exchange(url.toString(), HttpMethod.POST, entity, String.class,
 				articleId, fileId);
@@ -49,7 +49,7 @@ public class FileOperationsImpl implements FileOperations {
 	
 	@Override
 	public FilePresenter getFileUploadInfo(Long articleId, Long fileId) {
-		String url = utils.createPath("/account/articles/{articleId}/files/{fileId}");
+		String url = utils.createPath("/account/items/{articleId}/files/{fileId}");
 		HttpEntity<String> entity = utils.createHttpEntity("", accessToken);
 		ResponseEntity<FilePresenter> resp = template.exchange(url, HttpMethod.GET, entity, 
 				   FilePresenter.class, articleId, fileId);

@@ -1,7 +1,7 @@
 package com.researchspace.figshare.model;
 
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertThrows;
 
 import org.junit.Test;
 
@@ -10,19 +10,30 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 
 public class AuthorTest {
 
+	private final ObjectMapper om = new ObjectMapper();
+
 	@Test
-	// from figshare suypport: 
-	//'We've investigated further and the payload for authors is wrong,
-	// as the 'name' filed and 'id' filed should not be used at the same time.  
-	public void idAttributeNotIncludedIfNull() throws JsonProcessingException {
-		ObjectMapper om = new ObjectMapper();
-		Author author = new Author("name", 23);
+	public void personSerialisesToV3Shape() throws JsonProcessingException {
+		assertEquals(om.readTree("{\"type\":1,\"first_name\":\"Ada\",\"last_name\":\"Lovelace\"}"),
+				om.valueToTree(new Author("Ada", "Lovelace")));
+	}
 
-		assertTrue(om.writeValueAsString(author).contains("id"));
+	@Test
+	public void firstNameOmittedWhenAbsent() throws JsonProcessingException {
+		assertEquals(om.readTree("{\"type\":1,\"last_name\":\"Plato\"}"),
+				om.valueToTree(new Author(null, "Plato")));
+	}
 
-		author = new Author("name", null);
+	@Test
+	public void blankLastNameIsRejected() {
+		assertThrows(IllegalArgumentException.class, () -> new Author("Ada", null));
+		assertThrows(IllegalArgumentException.class, () -> new Author("Ada", " "));
+	}
 
-		assertFalse(om.writeValueAsString(author).contains("id"));
+	@Test
+	public void organisationAuthorWithoutLastNameStillReads() throws JsonProcessingException {
+		Author org = om.readValue("{\"type\":2,\"name\":\"ResearchSpace Ltd\"}", Author.class);
+		assertEquals(2, org.getType());
 	}
 
 }
