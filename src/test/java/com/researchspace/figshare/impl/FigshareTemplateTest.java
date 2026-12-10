@@ -32,6 +32,7 @@ import java.util.function.Consumer;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
@@ -386,6 +387,49 @@ public class FigshareTemplateTest {
                 () -> figshareTemplate.publishArticle(ARTICLE_ID));
 
         assertEquals(HttpStatus.FORBIDDEN, e.getStatusCode());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_successReturnsLocation() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.CREATED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"location\": \"" + BASE_URL + "/articles/" + ARTICLE_ID + "\"}"));
+
+        FigshareResponse<Location> response = figshareTemplate.publishArticle(ARTICLE_ID);
+
+        assertFalse(response.hasError());
+        assertEquals(Long.valueOf(ARTICLE_ID), response.getData().getId());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_unauthorizedThrows() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.UNAUTHORIZED).contentType(MediaType.APPLICATION_JSON)
+                        .body("{\"message\": \"Token expired\", \"code\": \"Unauthorized\"}"));
+
+        HttpClientErrorException e = assertThrows(HttpClientErrorException.class,
+                () -> figshareTemplate.publishArticle(ARTICLE_ID));
+
+        assertEquals(HttpStatus.UNAUTHORIZED, e.getStatusCode());
+        mockServer.verify();
+    }
+
+    @Test
+    public void testPublishArticle_nonJsonErrorFallsBackToStatus() {
+        mockServer.expect(requestTo(ARTICLE_URL + "/" + ARTICLE_ID + "/publish"))
+                .andExpect(method(HttpMethod.POST))
+                .andRespond(withStatus(HttpStatus.BAD_REQUEST).contentType(MediaType.TEXT_HTML)
+                        .body("<html>Bad Request</html>"));
+
+        FigshareResponse<Location> response = figshareTemplate.publishArticle(ARTICLE_ID);
+
+        assertEquals("400 Bad Request", response.getError().getMessage());
+        assertNull(response.getError().getCode());
+        assertEquals(HttpStatus.BAD_REQUEST, response.getError().getStatus());
         mockServer.verify();
     }
 

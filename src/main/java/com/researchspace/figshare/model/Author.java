@@ -27,7 +27,15 @@ public class Author {
 	@JsonProperty("last_name")
 	private String lastName;
 
+	/**
+	 * @throws IllegalArgumentException if {@code lastName} is blank, because Figshare rejects a person without one.
+	 * Only this constructor checks: Jackson reads authors through the setters, and an organisation author has no
+	 * last name.
+	 */
 	public Author(String firstName, String lastName) {
+		if (lastName == null || lastName.isBlank()) {
+			throw new IllegalArgumentException("A Figshare author needs a last name");
+		}
 		this.firstName = firstName;
 		this.lastName = lastName;
 	}
